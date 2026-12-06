@@ -6,15 +6,15 @@
 -- automatically for any planetoid with an .interior). Entered through
 -- the orange beam on its top, or by pull-beaming over from the belt.
 --
--- The dome's mirror image across the sun: on the sun's LEFT, centered on
--- its height, with its right edge about the same distance from the sun
--- as the dome's left edge — just past the belt's outer edge, so it's in
--- view (and in pull-beam/lock-on reach) from the belt's left side. Its
--- cells are kept free of random spawns (see WorldGen.lua's
+-- Placed where lua/levels/MapLayout.lua says (the dome's mirror image
+-- across the sun, as it stands: on the sun's LEFT, its right edge just
+-- past the belt's outer edge, so it's in view — and in pull-beam/lock-on
+-- reach — from the belt's left side). Its cells are kept free of random
+-- spawns (see WorldGen.lua's
 -- cellIntersectsLandmark and the isSpawnExclusion flag).
 
 local state = require("lua.state")
-local worldGen = require("lua.setup.WorldGen")
+local Layout = require("lua.levels.Layout")
 local RoundedRectPlanetoid = require("lua.world.RoundedRectPlanetoid")
 local PinballInterior = require("lua.interiors.PinballInterior")
 local Beam = require("lua.world.Beam")
@@ -25,7 +25,6 @@ local PinballPlanet = {}
 -- the planet is a margin bigger than it on every side, so the table's
 -- square corners sit inside the planet's rounded ones.
 local PINBALL_PLANET_MARGIN = 128
-local PINBALL_EXTRA_GAP = 100 -- nudged a little further out than the dome's mirror point
 -- Experimental: radians per frame the planet turns about its center
 -- (0.0009 is about one full turn every two minutes). Off for now — see
 -- docs/Pinball-Rotation-Ideas.md. The table turns with it (see
@@ -34,14 +33,12 @@ local PINBALL_EXTRA_GAP = 100 -- nudged a little further out than the dome's mir
 -- the belt.
 local TEMP_PINBALL_ROTATION_SPEED = 0
 
-function PinballPlanet.build(dome)
+function PinballPlanet.build()
   local pinballMap = require("tiled.Pinball-Level2")
   local halfW = pinballMap.width * 64 / 2 + PINBALL_PLANET_MARGIN
   local halfH = pinballMap.height * 64 / 2 + PINBALL_PLANET_MARGIN
-  local sunX, sunY = worldGen.sunPos()
-  local domeEdgeFromSun = (dome.pos.x - dome.halfWidth) - sunX
-  local planet = RoundedRectPlanetoid.new(
-    sunX - domeEdgeFromSun - PINBALL_EXTRA_GAP - halfW, sunY, halfW, halfH, 64, { 0.55, 0.57, 0.62, 1 })
+  local x, y = Layout.pos("pinball")
+  local planet = RoundedRectPlanetoid.new(x, y, halfW, halfH, 64, { 0.55, 0.57, 0.62, 1 })
   planet.isImmovable = true
   planet.isPermanent = true
   planet.isSpawnExclusion = true

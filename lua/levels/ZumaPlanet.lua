@@ -8,8 +8,8 @@
 -- a train of colored balls rolls out of it, spiraling in round the
 -- planet (see lua/world/ZumaField.lua).
 --
--- It sits in the middle of a world cell of its own (CELL_FROM_SUN cells
--- from the sun's, out past the asteroid belt), and never drifts. Nothing
+-- It sits where lua/levels/MapLayout.lua says (best in the middle of a
+-- world cell, out past the asteroid belt), and never drifts. Nothing
 -- random is made in its cell or the eight round it (spawnExclusionCells —
 -- see WorldGen's cellIntersectsLandmark), and a planetoid drifting in from
 -- further off bounces off a ring round the whole game (keepOutRadius —
@@ -17,7 +17,7 @@
 
 local state = require("lua.state")
 local Vector2 = require("lua.vector2")
-local worldGen = require("lua.setup.WorldGen")
+local Layout = require("lua.levels.Layout")
 local Planetoid = require("lua.world.Planetoid")
 local Beam = require("lua.world.Beam")
 local ControlRoom = require("lua.interiors.ControlRoom")
@@ -25,17 +25,12 @@ local ZumaField = require("lua.world.ZumaField")
 
 local ZumaPlanet = {}
 
--- Which cell, counted from the sun's (columns right, rows down).
-local CELL_FROM_SUN = { 4, 1 }
 local RADIUS = 300
 local COLOR = { 0.32, 0.58, 0.36 }      -- jungle green
 local BEAM_COLOR = { 1.00, 0.80, 0.30 } -- gold
 
 function ZumaPlanet.build()
-  local sunCol, sunRow = worldGen.sunCell()
-  local size = worldGen.CELL_SIZE
-  local x = (sunCol + CELL_FROM_SUN[1] + 0.5) * size
-  local y = (sunRow + CELL_FROM_SUN[2] + 0.5) * size
+  local x, y = Layout.pos("zuma")
   local planet = Planetoid.new(x, y, RADIUS, COLOR)
   planet.isImmovable = true
   planet.isPermanent = true

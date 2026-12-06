@@ -7,20 +7,19 @@
 -- the front face, already a ball; the exit in the middle of the back face
 -- puts him back on top, beside the beam.
 --
--- Up and to the left of the sun, just past the belt's outer edge, clear
--- of the pinball planet and the missile outposts. Its cells are kept free
+-- Where lua/levels/MapLayout.lua says (up and to the left of the sun,
+-- past the belt's outer edge, as it stands). Its cells are kept free
 -- of random spawns (see WorldGen.lua's cellIntersectsLandmark and the
 -- isSpawnExclusion flag).
 
 local state = require("lua.state")
-local worldGen = require("lua.setup.WorldGen")
+local Layout = require("lua.levels.Layout")
 local RoundedRectPlanetoid = require("lua.world.RoundedRectPlanetoid")
 local MazeInterior = require("lua.interiors.MazeInterior")
 local Beam = require("lua.world.Beam")
 
 local MazePlanet = {}
 
-local OFFSET_X, OFFSET_Y = -6500, -8500 -- from the sun
 -- The planet is exactly one maze face, square-cornered: rolling from one
 -- face to the next then looks like the planet itself turning over.
 local CORNER_RADIUS = 0
@@ -28,8 +27,7 @@ local COLOR = { 0.08, 0.10, 0.30, 1 } -- the maze walls' dark blue
 local BEAM_COLOR = { 0.35, 0.80, 1.00 } -- the pinball beam's effect, in blue
 
 function MazePlanet.build()
-  local sunX, sunY = worldGen.sunPos()
-  local x, y = sunX + OFFSET_X, sunY + OFFSET_Y
+  local x, y = Layout.pos("maze")
   -- (The maze's size, before there's a planet to put it on.)
   local half = MazeInterior.SIZE * MazeInterior.TILE / 2
   local halfW, halfH = half, half

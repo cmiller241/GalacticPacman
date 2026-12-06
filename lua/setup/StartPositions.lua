@@ -91,10 +91,26 @@ local PLACES = {
     return { x = start.x, y = start.y, interior = state.mazePlanet.interior }
   end,
 
+  rpg = function()
+    if not state.rpgPlanet then return false end
+    local start = state.rpgPlanet.interior:getPortalPosition()
+    return { x = start.x, y = start.y, interior = state.rpgPlanet.interior }
+  end,
+
   ship = function()
     if not state.spaceship then return false end
     local pad = state.spaceship.interior:getPortalPosition()
     return { x = pad.x, y = pad.y, interior = state.spaceship.interior }
+  end,
+
+  -- In his spaceship, at its console, beside the transwarp highway (the
+  -- ship's parked there — see MapLayout.lua).
+  warp = function()
+    local ship = state.spaceship
+    if not ship or not (state.transwarps and #state.transwarps > 0) then return false end
+    local pad = ship.interior:getPortalPosition()
+    return { x = pad.x, y = pad.y, interior = ship.interior,
+      afterEnter = function(player) ship.interior:standAtConsole(player) end }
   end,
 
   zuma = function()
@@ -140,7 +156,9 @@ local TELEPORT_PLACES = {
   { key = "pinball", label = "PINBALL TABLE" },
   { key = "expressway", label = "EXPRESSWAY" },
   { key = "maze", label = "MAZE PLANET" },
+  { key = "rpg", label = "RPG PLANET" },
   { key = "ship", label = "SPACESHIP" },
+  { key = "warp", label = "TRANSWARP HIGHWAY (SHIP)" },
   { key = "tetris", label = "TETRIS PLANET" },
   { key = "zuma", label = "ZUMA PLANET" },
 }

@@ -2,13 +2,15 @@
 --
 -- The rounded-rectangle landmark (see lua/world/RoundedRectPlanetoid.lua)
 -- the fisherman stands on — unlike every circular planetoid, the player
--- can land and walk all the way around it. Placed directly above the
--- SECOND water planet (state.waterPlanet2), so it needs
--- WaterPlanets.build to have run first. Locked level and fixed in place
+-- can land and walk all the way around it. Placed above the SECOND water
+-- planet (state.waterPlanet2), where lua/levels/MapLayout.lua says — so
+-- the fisherman's hook dangles into it (tools/map-editor.html moves it
+-- along with that water planet). Locked level and fixed in place
 -- (rotation zeroed, isImmovable/isPermanent, vel zeroed).
 
 local state = require("lua.state")
 local RoundedRectPlanetoid = require("lua.world.RoundedRectPlanetoid")
+local Layout = require("lua.levels.Layout")
 local Fisherman = require("lua.entities.Fisherman")
 
 local FishermanPlanet = {}
@@ -19,6 +21,12 @@ function FishermanPlanet.build()
   local ROUNDED_RECT_HALF_WIDTH = 150
   local ROUNDED_RECT_HALF_HEIGHT = 100
   local ROUNDED_RECT_CORNER_RADIUS = 30
+  -- (Where it is now came from this: the fisherman's hook dangles
+  -- FISHERMAN_HOOK_REACH below his feet, and should end up
+  -- FISHERMAN_HOOK_WATER_DIP into the water planet below — then nudged
+  -- by eye. Keep the two that far apart, top of this to the water's
+  -- surface, if either moves on its own.)
+  --
   -- How far (world units) the fisherman's own hook dangles below
   -- wherever he's standing, once planted at the rect's own top surface
   -- — worked out from his actual rig, not guessed: his own origin
@@ -34,17 +42,7 @@ function FishermanPlanet.build()
   -- own surface — purely a "does it look right" number, easiest of
   -- all these to retune by eye once this is actually on screen.
   local FISHERMAN_HOOK_WATER_DIP = 80
-  local groundY = state.waterPlanet2.pos.y - state.waterPlanet2.radius
-    - FISHERMAN_HOOK_WATER_DIP - FISHERMAN_HOOK_REACH
-  local rectY = groundY + ROUNDED_RECT_HALF_HEIGHT
-  local rectX = state.waterPlanet2.pos.x
-  -- Manual nudge on top of the computed placement above, per several
-  -- explicit requests after seeing it on screen each time — cumulative:
-  -- (-50, 80), then (-50, 50), then (-50, 80).
-  local ROUNDED_RECT_NUDGE_X = -150
-  local ROUNDED_RECT_NUDGE_Y = 210
-  rectX = rectX + ROUNDED_RECT_NUDGE_X
-  rectY = rectY + ROUNDED_RECT_NUDGE_Y
+  local rectX, rectY = Layout.pos("fisherman")
   local roundedRectPlanet = RoundedRectPlanetoid.new(
     rectX, rectY,
     ROUNDED_RECT_HALF_WIDTH, ROUNDED_RECT_HALF_HEIGHT, ROUNDED_RECT_CORNER_RADIUS,

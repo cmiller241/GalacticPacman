@@ -88,6 +88,14 @@ local STICK_DEADZONE = 0.2
 -- ship-widths, so there's space to see it moving through.
 local CAMERA_MARGIN = 70
 local FLYING_VIEW = 2.4
+-- ...and on a transwarp highway (see lua/world/TransWarp.lua), far wider,
+-- so there's time to see what's coming at that speed; eased between the
+-- two at VIEW_EASE a frame.
+local WARP_VIEW = 9
+local VIEW_EASE = 0.04
+-- Faster than MAX_SPEED (thrown off a transwarp highway, say), this much
+-- of the speed it's over by is kept per tick while he's steering.
+local OVERSPEED_KEEP = 0.97
 
 -- Where leaving puts him: on the hull, a little round from the top (the
 -- outside beam is right on top).
@@ -208,6 +216,16 @@ function ShipInterior:arriveOutside(player)
   player.isWalking = false
 end
 
+-- Stands him on the top floor, just behind the console, ready to take
+-- the controls (START_AT = "warp": see StartPositions.lua).
+function ShipInterior:standAtConsole(player)
+  self.floor = TOP_FLOOR
+  self.lx, self.ly = PILOT_STAND_X, FLOORS[TOP_FLOOR] - player.radius
+  self.vx, self.vy = 0, 0
+  player.facingDirection = 1
+  self:placePlayer(player)
+end
+
 -- Puts him (in world space) where he is in the ship's frame.
 function ShipInterior:placePlayer(player)
   player.pos.x, player.pos.y = self:toWorld(self.lx, self.ly)
@@ -274,7 +292,15 @@ end
 -- whole, or (flying) a wider view round it. Returns the middle to look at
 -- and the zoom.
 function ShipInterior:cameraView(screenW, screenH)
-  local size = self.piloting and (2 * HULL_RADIUS * FLYING_VIEW) or (2 * (HULL_RADIUS + CAMERA_MARGIN))
+  local want = self.piloting and (self.ship.warp and WARP_VIEW or FLYING_VIEW) or nil
+  local size
+  if want then
+    self.viewWidths = self.viewWidths and (self.viewWidths + (want - self.viewWidths) * VIEW_EASE) or want
+    size = 2 * HULL_RADIUS * self.viewWidths
+  else
+    self.viewWidths = nil
+    size = 2 * (HULL_RADIUS + CAMERA_MARGIN)
+  end
   return self.ship.pos.x, self.ship.pos.y, math.min(screenW, screenH) / size
 end
 
@@ -386,13 +412,20 @@ function ShipInterior:fly(ts)
   local len = math.sqrt(ax * ax + ay * ay)
   if len > 1 then ax, ay = ax / len, ay / len end
   ship.thrustX, ship.thrustY = ax, ay
+  -- (On a transwarp highway the lane has the ship: the stick only steers
+  -- it across — see TransWarp:carry, which reads thrustX/Y.)
+  if ship.warp then return end
 
   if ax ~= 0 or ay ~= 0 then
+    local before = math.sqrt(ship.vel.x ^ 2 + ship.vel.y ^ 2)
     ship.vel.x = ship.vel.x + ax * THRUST * ts
     ship.vel.y = ship.vel.y + ay * THRUST * ts
     local speed = math.sqrt(ship.vel.x ^ 2 + ship.vel.y ^ 2)
-    if speed > MAX_SPEED then
-      ship.vel.x, ship.vel.y = ship.vel.x / speed * MAX_SPEED, ship.vel.y / speed * MAX_SPEED
+    -- (Over the top speed — flung off a highway — it eases back down to
+    -- it rather than stopping dead at it.)
+    local cap = math.max(MAX_SPEED, before > MAX_SPEED and (MAX_SPEED + (before - MAX_SPEED) * OVERSPEED_KEEP ^ ts) or 0)
+    if speed > cap then
+      ship.vel.x, ship.vel.y = ship.vel.x / speed * cap, ship.vel.y / speed * cap
     end
   else
     local keep = COAST ^ ts

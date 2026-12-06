@@ -10,31 +10,25 @@ local SkyDomePlanetoid = require("lua.world.SkyDomePlanetoid")
 local SpaceShelter = require("lua.world.SpaceShelter")
 local RobotButler = require("lua.entities.RobotButler")
 local GrassBlades = require("lua.effects.GrassBlades")
+local Layout = require("lua.levels.Layout")
 
 local SkyDome = {}
 
--- The home dome's cell — counted from the sun's own cell, so it stays in
--- the same place relative to the sun whatever size the map is (see
--- worldGen.GRID_SIZE). (It was cell 13, 9 on the original 20x20 map,
--- whose sun was in cell 10, 10.)
-SkyDome.HOME_CELL_COL = worldGen.GRID_SIZE / 2 + 3
-SkyDome.HOME_CELL_ROW = worldGen.GRID_SIZE / 2 - 1
+-- The home cell — the world cell the shelter (where he starts) is in,
+-- whose 3x3 neighbourhood is streamed in first (see main.lua).
+function SkyDome.homeCell(dome)
+  local cellSize = worldGen.CELL_SIZE
+  return math.floor((dome.pos.x - dome.halfWidth * 0.6) / cellSize), math.floor(dome.pos.y / cellSize)
+end
 
 -- Builds the dome and the shelter on it. Returns the dome.
 function SkyDome.build()
-  local cellSize = worldGen.CELL_SIZE
   -- Doubled from the original 2000 (see domeRadiusX/Y below, both tied
   -- to this same value) — twice as long, and since domeRadiusY scales
-  -- with it too, twice as tall as well. domeX's own formula (below)
-  -- keeps the dome's LEFT edge anchored at a fixed point regardless of
-  -- this value (domeHalfW cancels out of domeX - domeHalfW), so growing
-  -- it only extends the dome further to the right, in the same cell —
-  -- no separate repositioning needed to keep it where it was relative
-  -- to the belt.
+  -- with it too, twice as tall as well.
   local domeHalfW = 4000
-  -- Left edge of the home cell, hull just inside the cell
-  local domeX = SkyDome.HOME_CELL_COL * cellSize + domeHalfW + 80
-  local domeY = SkyDome.HOME_CELL_ROW * cellSize + cellSize * 0.5
+  -- The middle of its deck: where lua/levels/MapLayout.lua puts it.
+  local domeX, domeY = Layout.pos("dome")
 
   local dome = SkyDomePlanetoid.new(domeX, domeY, {
     halfWidth = domeHalfW,

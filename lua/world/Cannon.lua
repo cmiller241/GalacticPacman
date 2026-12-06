@@ -414,9 +414,14 @@ local function buildTrack(owner, points, closed)
       owner.bumpers[#owner.bumpers + 1] = bumpers[i]
     else
       -- (Tighter where the legs either side are too short for the full
-      -- radius — each curve may use at most 45% of either leg.)
+      -- radius — each curve may use at most 45% of either leg, leaving
+      -- the rest for the curve at its other end; or 90% of a leg whose
+      -- other end is a bumper, which uses none of it. So a pocket of
+      -- bumpers slotted into a straight leaves the curves at its ends be.)
       local radius = points[i].radius or TURN_RADIUS
-      local maxT = 0.45 * math.min(lenIn, lenOut)
+      local shareIn = before(i).bumper and 0.9 or 0.45
+      local shareOut = after(i).bumper and 0.9 or 0.45
+      local maxT = math.min(shareIn * lenIn, shareOut * lenOut)
       if radius * math.tan(turn / 2) > maxT then radius = maxT / math.tan(turn / 2) end
       local t = radius * math.tan(turn / 2)
       local entry = { points[i][1] - inX * t, points[i][2] - inY * t }

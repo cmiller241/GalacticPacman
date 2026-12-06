@@ -77,8 +77,17 @@ local function setGlassUniforms(self, cx, cy)
 end
 
 ----------------------------------------------------------------------
--- Metal base shader: #6A6A70 at the deck, fade to dark at the keel
+-- Metal base shader: #6A6A70 at the deck, fading dark toward the keel —
+-- built of staggered riveted plates of brushed metal, lit by the sun
+-- the way the planets are (see Planetoid's sun shading: the side facing
+-- it lit, a soft warm highlight toward it, everything a little darker
+-- the nearer the sun is), as a rounded hull; with a row of running
+-- lights chasing along it. All of it worked out per pixel, in world
+-- units (so it doesn't swim as the camera moves or zooms).
 ----------------------------------------------------------------------
+
+-- How far out the sun still lights it (Planetoid.lua's own reach).
+local SUN_SHADING_REACH = math.sqrt(60000 * 60000 * 2) / 2
 
 local metalShader = nil
 
@@ -86,34 +95,107 @@ local function getMetalShader()
   if metalShader then return metalShader end
 
   metalShader = love.graphics.newShader([[
-    extern vec2 center;
-    extern vec2 radii;
+    extern vec2 center;        // the deck's middle, in screen pixels
+    extern vec2 radii;         // the hull's half-width and depth, world units
+    extern number zoom;        // screen pixels per world unit
+    extern number time;        // seconds (wrapped, to keep sin() precise)
     extern vec4 colorTop;
     extern vec4 colorBottom;
     extern vec4 colorHighlight;
+    extern vec3 glowColor;       // the running lights' colour
+    extern vec2 lightDir;        // unit vector, toward the sun (screen axes, y down)
+    extern number sunStrength;   // 0..1, how close the sun is (as Planetoid's)
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vnoise(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
 
     vec4 effect(vec4 color, Image tex, vec2 texture_coords, vec2 screen_coords) {
-      vec2 p = (screen_coords - center) / radii;
+      vec2 w = (screen_coords - center) / zoom;   // world offset from the deck's middle
+      vec2 p = w / radii;
       float d = length(p);
       if (d > 1.0 || p.y < -0.02) return vec4(0.0);
+      float px = 1.0 / zoom;                      // one screen pixel, in world units
 
       // 0 at the deck line, 1 at the bottom of the hull
       float depth = clamp(p.y, 0.0, 1.0);
       float t = smoothstep(0.0, 1.0, depth);
       t = t * t * (3.0 - 2.0 * t);
+      vec3 col = mix(colorTop.rgb, colorBottom.rgb, t);
 
-      vec4 outColor = mix(colorTop, colorBottom, t);
+      // --- The plates: rows down the hull, each split into panels that
+      // get fewer (and so wider) toward the keel, staggered like brickwork.
+      const float ROWS = 4.0;
+      float rowF = depth * ROWS;
+      float row = floor(rowF);
+      float halfSpan = sqrt(max(1e-3, 1.0 - depth * depth)); // hull's half-width here, 0..1
+      float u = clamp(p.x / halfSpan, -1.0, 1.0);             // -1..1 across it
+      float cols = max(4.0, 16.0 - row * 3.0);
+      float uF = (u * 0.5 + 0.5) * cols + mod(row, 2.0) * 0.5;
+      float colI = floor(uF);
+      col *= 0.90 + hash(vec2(colI, row)) * 0.16;              // each plate its own shade
 
-      // Soft rim / bevel near the ellipse edge
-      float rim = smoothstep(0.72, 1.0, d);
-      outColor.rgb = mix(outColor.rgb, colorBottom.rgb * 0.55, rim * 0.65);
+      // Brushed grain: fine streaks along the plates.
+      float grain = vnoise(vec2(w.x * 0.006 + row * 17.0, w.y * 0.45));
+      col *= 0.94 + grain * 0.10;
 
-      // Cool highlight band just under the deck
-      float band = 1.0 - smoothstep(0.0, 0.22, depth);
-      outColor.rgb = mix(outColor.rgb, colorHighlight.rgb, band * 0.22);
+      // --- Lit by the sun, as a rounded hull. A fake normal over the
+      // half-ellipse, turned toward the sun (plus a little light from the
+      // front, so the side away from it isn't black); then Planetoid's
+      // own look on top: the sun-facing side lit, a flat darkening the
+      // nearer the sun is, and a soft warm highlight toward it.
+      vec3 n = normalize(vec3(p.x * 0.55, p.y * 1.1, sqrt(max(0.0, 1.0 - d * d)) + 0.2));
+      vec3 L = normalize(vec3(lightDir * 0.8, 0.6));
+      float diff = clamp(dot(n, L), 0.0, 1.0);
+      col *= 0.60 + 0.60 * diff;
+      float lit = clamp(1.0 - length(p - lightDir * 0.5) / 1.6, 0.0, 1.0);
+      col *= mix(1.0, 0.70 + 0.45 * lit, sunStrength) * (1.0 - sunStrength * 0.08);
+      vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
+      vec3 warm = vec3(1.0, 0.98, 0.92);
+      col += warm * pow(clamp(dot(n, hv), 0.0, 1.0), 40.0) * 0.30 * sunStrength;
+      float hl = clamp(1.0 - length(p - lightDir * 0.48) / 0.55, 0.0, 1.0);
+      col += warm * hl * hl * 0.12 * sunStrength;
 
-      outColor.a = 1.0;
-      return outColor;
+      // --- Seams between the plates: fine dark grooves, a faint lit lip.
+      float rowH = radii.y / ROWS;
+      float panelW = 2.0 * halfSpan * radii.x / cols;
+      float dRow = abs(fract(rowF + 0.5) - 0.5) * rowH;
+      float dCol = abs(fract(uF + 0.5) - 0.5) * panelW;
+      float seamW = 0.6 + px * 0.35;
+      float seam = 1.0 - smoothstep(seamW, seamW + px * 1.2, min(dRow, dCol));
+      seam *= step(0.03, depth);
+      float below = fract(rowF) * rowH;           // how far below its row's top seam
+      col += colorHighlight.rgb * 0.05 * (1.0 - smoothstep(seamW, seamW + 8.0, below)) * step(0.5, row);
+      col = mix(col, col * 0.40, seam * 0.6);
+
+      // Rivets just under each row's seam, lit on the side facing the sun.
+      if (row > 0.5) {
+        float spacing = 90.0;
+        vec2 r = vec2((fract(w.x / spacing + 0.5) - 0.5) * spacing, below - 10.0);
+        float rd = length(r);
+        float rivet = 1.0 - smoothstep(3.0, 3.0 + px * 1.2, rd);
+        float rlit = clamp(0.5 + dot(r, lightDir) / 6.0, 0.0, 1.0);
+        col = mix(col, mix(col * 0.55, col * 1.6 + colorHighlight.rgb * 0.15, rlit), rivet * 0.7);
+      }
+
+      // --- Running lights: a row just under the deck, chasing left to right.
+      float lightY = radii.y * 0.11;
+      float lspace = 380.0;
+      float idx = floor(w.x / lspace + 0.5);
+      vec2 lp = vec2(w.x - idx * lspace, w.y - lightY);
+      float ld = length(lp);
+      float chase = pow(0.5 + 0.5 * sin(time * 2.6 - idx * 0.55), 6.0);
+      float bright = 0.30 + 0.70 * chase;
+      float housing = 1.0 - smoothstep(9.0, 9.0 + px * 1.2, ld);
+      col = mix(col, col * 0.45, housing * 0.8);                 // its dark housing
+      float core = 1.0 - smoothstep(4.5, 4.5 + px * 1.2, ld);
+      col += glowColor * core * 1.1 * bright;
+
+      return vec4(col, 1.0);
     }
   ]])
 
@@ -126,11 +208,23 @@ local function setMetalUniforms(self, cx, cy, rx, ry)
   local cam = state.camera or { x = 0, y = 0 }
 
   shader:send("center", { (cx - cam.x) * zoom, (cy - cam.y) * zoom })
-  shader:send("radii", { rx * zoom, ry * zoom })
+  shader:send("radii", { rx, ry })
+  shader:send("zoom", zoom)
+  shader:send("time", love.timer.getTime() % 1000)
   -- #6A6A70
   shader:send("colorTop", { 106/255, 106/255, 112/255, 1 })
   shader:send("colorBottom", { 0.07, 0.07, 0.08, 1 })
   shader:send("colorHighlight", { 180/255, 184/255, 196/255, 1 })
+  shader:send("glowColor", { self.baseGlowColor[1], self.baseGlowColor[2], self.baseGlowColor[3] })
+
+  -- Where the sun is from the hull, and how strongly it lights it (as
+  -- Planetoid.applySunShadingAt works it out).
+  local toSunX = state.sceneWidth / 2 - cx
+  local toSunY = state.sceneHeight / 2 - cy
+  local dist = math.sqrt(toSunX * toSunX + toSunY * toSunY)
+  if dist < 1 then toSunX, toSunY, dist = 0, -1, 1 end
+  shader:send("lightDir", { toSunX / dist, toSunY / dist })
+  shader:send("sunStrength", 1 - math.min(dist / SUN_SHADING_REACH, 1))
 end
 
 ----------------------------------------------------------------------
@@ -953,45 +1047,10 @@ function SkyDomePlanetoid:drawMetalBase()
   love.graphics.setLineWidth(3)
   love.graphics.line(cx - rx, cy, cx + rx, cy)
 
-  -- Soft underside rim
-  love.graphics.setColor(self.baseGlowColor[1], self.baseGlowColor[2], self.baseGlowColor[3], 0.08)
-  love.graphics.setLineWidth(math.max(2, ry * 0.18))
-  love.graphics.line(lowerArc(cx, cy, rx * 0.98, ry * 0.92))
+  -- (The plates, seams, rivets and lights are all the shader's now.)
 
-  -- Horizontal plate seams (ellipse chords)
-  love.graphics.setLineWidth(1.25)
-  for i = 1, self.baseHorizontalLineCount do
-    local t = i / (self.baseHorizontalLineCount + 1)
-    local y = cy + ry * t
-    local halfSpan = rx * math.sqrt(math.max(0, 1 - t * t))
-    love.graphics.setColor(0.82, 0.84, 0.88, 0.06)
-    love.graphics.line(cx - halfSpan, y - 1.2, cx + halfSpan, y - 1.2)
-    love.graphics.setColor(0.04, 0.04, 0.05, 0.28)
-    love.graphics.line(cx - halfSpan, y, cx + halfSpan, y)
-  end
-
-  -- Vertical panel seams: curve inward, stop short of center
-  for i = 1, self.baseSeamCount - 1 do
-    local t = i / self.baseSeamCount
-    local startX = cx - rx + t * (rx * 2)
-    local endX = cx + (startX - cx) * (1 - self.baseSeamConvergence)
-    local pts = curvedSeamPoints(cx, cy, rx, ry, startX, endX, 20)
-    love.graphics.setColor(0.03, 0.03, 0.035, 0.38)
-    love.graphics.setLineWidth(1.6)
-    love.graphics.line(pts)
-    love.graphics.setColor(0.78, 0.80, 0.84, 0.07)
-    love.graphics.setLineWidth(1)
-    -- slight highlight offset
-    local hi = {}
-    for n = 1, #pts, 2 do
-      hi[#hi + 1] = pts[n] + 1.2
-      hi[#hi + 1] = pts[n + 1]
-    end
-    love.graphics.line(hi)
-  end
-
-  love.graphics.setColor(0.10, 0.10, 0.12, 0.85)
-  love.graphics.setLineWidth(1.5)
+  love.graphics.setColor(0.10, 0.10, 0.12, 0.6)
+  love.graphics.setLineWidth(1)
   love.graphics.line(lowerArc(cx, cy, rx, ry))
 
   love.graphics.setLineWidth(1)

@@ -13,7 +13,7 @@
 
 local state = require("lua.state")
 local Vector2 = require("lua.vector2")
-local worldGen = require("lua.setup.WorldGen")
+local Layout = require("lua.levels.Layout")
 local Planetoid = require("lua.world.Planetoid")
 local Beam = require("lua.world.Beam")
 local ControlRoom = require("lua.interiors.ControlRoom")
@@ -21,14 +21,13 @@ local TetrisField = require("lua.world.TetrisField")
 
 local TetrisPlanet = {}
 
-local OFFSET_X, OFFSET_Y = 6500, -8500 -- from the sun
 local COLOR = { 0.50, 0.36, 0.72 }
 local BEAM_COLOR = { 1.00, 0.45, 0.80 }
 local RADIUS = 420
 
 function TetrisPlanet.build()
-  local sunX, sunY = worldGen.sunPos()
-  local planet = Planetoid.new(sunX + OFFSET_X, sunY + OFFSET_Y, RADIUS, COLOR)
+  local x, y = Layout.pos("tetris") -- (see lua/levels/MapLayout.lua)
+  local planet = Planetoid.new(x, y, RADIUS, COLOR)
   planet.isImmovable = true
   planet.isPermanent = true
   planet.isSpawnExclusion = true

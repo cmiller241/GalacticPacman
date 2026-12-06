@@ -978,6 +978,8 @@ function Player:respawn()
   self.inInterior = nil
   if point and point.interior then
     point.interior:onEnter(self)
+    -- (Somewhere in it other than where it puts him: see StartPositions' "warp".)
+    if point.afterEnter then point.afterEnter(self) end
   end
 end
 

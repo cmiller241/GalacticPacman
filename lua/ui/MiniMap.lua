@@ -71,6 +71,7 @@ end
 function Minimap:getSpecialPlanets()
   local list = {}
   if state.mazePlanet then table.insert(list, state.mazePlanet) end
+  if state.rpgPlanet then table.insert(list, state.rpgPlanet) end
   if state.platformPlanet then table.insert(list, state.platformPlanet) end
   if state.skyDomePlanet then table.insert(list, state.skyDomePlanet) end
   if state.waterPlanet then table.insert(list, state.waterPlanet) end

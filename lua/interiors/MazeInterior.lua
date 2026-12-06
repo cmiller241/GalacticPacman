@@ -884,8 +884,10 @@ function MazeInterior:draw()
     -- coming round (see turnedPoint), in place of the planet's own body.
     if not s.painted then self:paintTurnFaces(t) end
     local c, sn = self:turnCosSin()
-    self:drawTurningFace(1, true, c, sn)
-    self:drawTurningFace(2, false, c, sn)
+    -- (Only a face turned toward the viewer: one turned away is behind
+    -- the other, and drawn over it would flash across it.)
+    if EYE * c > HALF then self:drawTurningFace(1, true, c, sn) end
+    if EYE * sn > HALF then self:drawTurningFace(2, false, c, sn) end
     self:drawTurnEdge(c, sn)
   else
     -- The planet's whole face in the walls' blue first: its own body is

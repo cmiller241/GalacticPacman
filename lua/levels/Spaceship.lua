@@ -28,11 +28,10 @@ local ShipInterior = require("lua.interiors.ShipInterior")
 local ShipHull = require("lua.effects.ShipHull")
 local Flame = require("lua.effects.Flame")
 local Fireball = require("lua.entities.Fireball")
+local Layout = require("lua.levels.Layout")
 
 local Spaceship = {}
 
--- From the fisherman's planet's left edge.
-local OFFSET_X, OFFSET_Y = -1500, -300
 -- Heavier than a rock its size, so rocks bump off it rather than it off them.
 local MASS_MULTIPLIER = 4
 -- With nobody flying it: how much of its speed it keeps per tick.
@@ -77,13 +76,8 @@ local RING_TEXT = "BOB'S DELIVERY  *  ROUTE 7  *  ASTEROID BELT  *  "
 local RING_TEXT_HEIGHT = 34 -- world units
 
 function Spaceship.build()
-  local x, y
-  local rect = state.roundedRectPlanet
-  if rect then
-    x, y = rect.pos.x - rect.halfWidth + OFFSET_X, rect.pos.y + OFFSET_Y
-  else
-    x, y = state.sceneWidth / 2 + 4000, state.sceneHeight / 2
-  end
+  -- Where it's parked to start with: see lua/levels/MapLayout.lua.
+  local x, y = Layout.pos("spaceship")
   local ship = Planetoid.new(x, y, ShipInterior.HULL_RADIUS, COLOR_HULL)
   ship.isSpaceship = true
   ship.isPermanent = true

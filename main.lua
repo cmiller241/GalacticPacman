@@ -48,6 +48,7 @@ local WeaponBar = require("lua.ui.WeaponBar")
 local DebugDraw = require("lua.debug.DebugDraw")
 local Hud = require("lua.ui.Hud")
 local Profiler = require("lua.debug.Profiler")
+local TransWarp = require("lua.world.TransWarp")
 
 -- =====================================================================
 -- START POSITION (for testing)
@@ -67,7 +68,10 @@ local Profiler = require("lua.debug.Profiler")
 --                 tunnel (curl into a ball to roll through it)
 --   "pinball"     on the pinball table's plunger, already a ball
 --   "maze"        at the maze planet's start, already a ball
+--   "rpg"         in the RPG planet's village, already a ball
 --   "ship"        inside Bob's spaceship, at its beam pad
+--   "warp"        in his spaceship at its console, parked beside the
+--                 transwarp highway (needs World.SHOW.transwarp)
 --   "tetris"      on top of the Tetris planet, beside its beam in
 --   "zuma"        on top of the Zuma planet, beside its beam in
 --   "expressway"  on the expressway's entry planet, beside its cannon
@@ -75,7 +79,7 @@ local Profiler = require("lua.debug.Profiler")
 --
 -- If the planet you pick is switched off, he starts at the shelter and
 -- the console says why. T in game opens a list of the same places.
-local START_AT = "tetris"
+local START_AT = "warp"
 local TILED_START_COLUMN = 146 -- counting from 0, like Tiled (146: over the middle of Level2's cracked, poundable column)
 
 local collisionSystem
@@ -125,7 +129,7 @@ local function resetWorldState()
   state.zoomWindows, state.deathZones = nil, nil
   state.pinballPlanet, state.waterPlanet, state.waterCore, state.roundedRectPlanet = nil, nil, nil, nil
   state.crackedPlanet, state.tiledPlanet = nil, nil
-  state.mazePlanet = nil
+  state.mazePlanet, state.rpgPlanet = nil, nil
   state.beltLandingPlanet = nil
   state.miningPlanet = nil
   state.cannons, state.clearLanes = nil, nil
@@ -384,6 +388,10 @@ local function updateWorld(dt)
   for _, p in ipairs(state.planetoids) do
     if p.update and not p.recalling then p:update() end
   end
+
+  -- Transwarp highways: their streaks race on, and they carry the ships
+  -- on them (see lua/world/TransWarp.lua).
+  TransWarp.updateAll(dt)
 
   -- Rewinding planetoids moved back along their recorded paths, and every
   -- planetoid's path recorded (see lua/systems/Recall.lua).
@@ -733,6 +741,9 @@ local function drawBackground()
   if state.sun then
     state.sun:draw()
   end
+
+  -- Transwarp highways, seen from Bob's spaceship (see lua/world/TransWarp.lua).
+  TransWarp.drawAll()
 
   -- Asteroids. Each WorldObjects layer skips its own off-screen items
   -- (see lua/systems/WorldObjects.lua). Updates still run for everything.

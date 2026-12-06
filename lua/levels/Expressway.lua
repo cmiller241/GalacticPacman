@@ -2,10 +2,11 @@
 --
 -- The galactic expressway (see lua/world/Cannon.lua): a loop of track
 -- all the way round the sun — an irregular, zigzagging ring of straights
--- with a curved rail at every corner (see OUTLINE below), dressed up
--- along the way: a loop-the-loop on one straight, two on another, a
--- pinball pocket of bumpers on a third, an asteroid gauntlet on a
--- fourth. Once he's on it, he goes round and round.
+-- with a curved rail (or a bumper) at every corner, dressed up along the
+-- way: loop-the-loops, a corkscrew, pinball pockets of bumpers, an
+-- asteroid gauntlet. Once he's on it, he goes round and round. Its
+-- route, entries and exits are lua/levels/MapLayout.lua's (laid out
+-- with tools/map-editor.html).
 --
 -- The way on: a small planet just inside the ring, with a cannon on top
 -- that fires him straight out at the expressway — its route ending in an
@@ -19,117 +20,122 @@
 -- straight and round every rail and bumper (state.clearLanes — see
 -- worldGen.isInClearLane).
 --
--- Called from lua/levels/World.lua, after every landmark it has to
--- route round already exists.
+-- Called from lua/levels/World.lua, last — after every landmark it has
+-- to route round (or exit to) already exists.
 
 local state = require("lua.state")
 local Vector2 = require("lua.vector2")
 local Planetoid = require("lua.world.Planetoid")
 local Cannon = require("lua.world.Cannon")
 local worldGen = require("lua.setup.WorldGen")
+local Layout = require("lua.levels.Layout")
 
 local Expressway = {}
 
 -- Returns { planet, cannon } for the first entry (used by main.lua's
 -- START_AT = "expressway").
 function Expressway.build()
-  local ENTRY_PLANET_INSET = 6500 -- how far inside the ring the entry planet sits
+  local ENTRY_PLANET_INSET = 6500 -- how far inside the ring an entry planet sits, unless its entry says
   local ENTRY_PLANET_RADIUS = 250
   local CLEAR_LANE_HALF_WIDTH = 500
   local RAIL_CLEARANCE = 250 -- beyond each rail's own curve (and each bumper)
+  -- An "auto" node: a rail, unless the track turns sharper than this
+  -- there — then a bumper (a rail's curve round a hairpin would eat up
+  -- most of both straights).
+  local AUTO_BUMPER_TURN = math.rad(120)
   local sunX, sunY = worldGen.sunPos()
+  local layout = Layout.data().expressway or {}
 
-  -- The ring's corners, clockwise from the top, each as { angle round
-  -- the sun (degrees: -90 straight up, increasing clockwise), distance
-  -- from the sun }. Deliberately irregular: sides of every length,
-  -- corners anywhere from 21000 to 42500 out — and four switchbacks,
-  -- where it doubles back the way it came at a slant for a stretch
-  -- (3 to 4, 9 to 10, 14 to 15, 17 to 18) before swinging forward
-  -- again. (Each corner's a plain rail unless given something more —
-  -- see Cannon.new for what a corner can be.) Moving any of them: keep
-  -- the sides from crossing or crowding each other (7000 apart at the
-  -- closest, as it is), and well clear of the belt.
-  local OUTLINE = {
-    { -90, 30000 }, { -62, 34500 }, { -38, 27500 }, { -55, 20500 }, { -6, 22000 },
-    { 10, 33000 }, { 38, 28500 }, { 64, 36000 }, { 92, 31000 }, { 80, 41000 },
-    { 122, 42500 }, { 148, 33000 }, { 172, 26000 }, { 200, 30500 }, { 190, 38500 },
-    { 224, 40000 }, { 248, 32000 }, { 232, 24500 }, { 256, 21500 },
-  }
-  local corners = {}
-  for _, c in ipairs(OUTLINE) do
-    local a = math.rad(c[1])
-    corners[#corners + 1] = { sunX + math.cos(a) * c[2], sunY + math.sin(a) * c[2] }
+  -- The ring's corners: lua/levels/MapLayout.lua's expressway nodes (laid
+  -- out with tools/map-editor.html), in the order he rides them — see
+  -- MapLayout.lua for everything a node can have. Moving any of them:
+  -- keep the straights from crossing or crowding each other (7000 apart
+  -- at the closest, as it was), and well clear of the belt. (The editor
+  -- warns about both.) A node on top of the one before it is dropped.
+  local nodes = {}
+  for _, spec in ipairs(layout.nodes or {}) do
+    local x, y = Layout.toWorld(spec)
+    local last = nodes[#nodes]
+    if not last or (x - last[1]) ^ 2 + (y - last[2]) ^ 2 > 1 then
+      nodes[#nodes + 1] = { x, y, spec = spec }
+    end
   end
-  -- (Corner n is reached by the straight from corner n-1 — so a
-  -- corner's loops and gauntlet are on the straight leading into it.)
-  corners[6].loops = 1         -- a loop-the-loop, down the right side
-  corners[11].loops = 2        -- two, one after the other, along the long bottom stretch
-  corners[12].gauntlet = true  -- an asteroid gauntlet, up the lower left
-  -- A corkscrew, down the lower right: CORKSCREW_LOOPS loops packed so
-  -- close they overlap like a stretched-out spring — round and round,
-  -- slowing to a rail's pace, then flung off the last one down the
-  -- rest of the straight (see the loopGap, loopsFirst and fling
-  -- options in Cannon.lua's buildTrack).
-  local CORKSCREW_LOOPS = 5
-  corners[9].loops = CORKSCREW_LOOPS
-  corners[9].loopRadius = 380
-  corners[9].loopGap = 300
-  corners[9].loopsFirst = true
-  corners[9].fling = true
+  local N = #nodes
+  if N < 3 then
+    print("Expressway: MapLayout.lua gives it fewer than three nodes — not built.")
+    return nil
+  end
+  local function prevOf(i) return nodes[(i - 2) % N + 1] end
+  local function nextOf(i) return nodes[i % N + 1] end
 
-  -- Pinball pockets: bumpers in a tight zigzag either side of a
-  -- straight's line, he ping-pongs through before carrying on. Each:
-  -- on the straight from corner `from` to the next, `at` of the way
-  -- along it; `count` bumpers, `spacing` apart along it and `spread`
-  -- out to either side. (Kept off the straights with loops, the
-  -- gauntlet, and the entry's straight, corner 1 to 2.)
-  local POCKETS = {
-    { from = 2, at = 0.5, count = 5, spacing = 700, spread = 400 },
-    { from = 4, at = 0.45, count = 3, spacing = 800, spread = 350 },
-    { from = 7, at = 0.5, count = 5, spacing = 700, spread = 400 },
-    { from = 13, at = 0.5, count = 7, spacing = 650, spread = 380 },
-    { from = 15, at = 0.3, count = 3, spacing = 800, spread = 450 },
-    { from = 16, at = 0.55, count = 5, spacing = 700, spread = 420 },
-  }
-  -- (The bottom straight the south entry merges onto — see below —
-  -- noted before the pockets' bumpers are slotted in among the
-  -- corners, which renumbers them.)
-  local southLegA, southLegB = corners[10], corners[11]
+  -- A node as a corner of Cannon.newTrack's. (Its loops and gauntlet are
+  -- on the straight into it — Cannon's own rule for a corner.)
+  local function cornerOf(i)
+    local n, s = nodes[i], nodes[i].spec
+    local kind = s.kind or "rail"
+    if kind == "auto" then
+      local a, b = prevOf(i), nextOf(i)
+      local inX, inY = n[1] - a[1], n[2] - a[2]
+      local outX, outY = b[1] - n[1], b[2] - n[2]
+      local cosTurn = (inX * outX + inY * outY) / math.sqrt((inX * inX + inY * inY) * (outX * outX + outY * outY))
+      kind = math.acos(math.max(-1, math.min(1, cosTurn))) > AUTO_BUMPER_TURN and "bumper" or "rail"
+    end
+    return { n[1], n[2], bumper = (kind == "bumper") or nil, radius = s.radius, bumperRadius = s.bumperRadius,
+      loops = s.loops, loopRadius = s.loopRadius, loopGap = s.loopGap, loopsFirst = s.loopsFirst,
+      fling = s.fling, gauntlet = s.gauntlet }
+  end
 
-  -- (Inserted last straight first, so the earlier corners' numbers
-  -- stay put while it's done.)
-  table.sort(POCKETS, function(p, q) return p.from > q.from end)
-  for _, spec in ipairs(POCKETS) do
-    local a, b = corners[spec.from], corners[spec.from + 1]
+  -- A node's pinball pocket: bumpers in a tight zigzag either side of
+  -- the straight into it (from a to b), he ping-pongs through before
+  -- carrying on — `at` of the way along it; `count` bumpers (at least
+  -- 3), `spacing` apart along it and `spread` out to either side. In
+  -- the order he meets them. The first and last sit right on the
+  -- straight's line, so he goes into the pocket and comes out of it
+  -- along the straight itself: the rest of the route (the curves at
+  -- both ends) is just as it'd be without it.
+  local function pocketCorners(a, b, spec)
     local dx, dy = b[1] - a[1], b[2] - a[2]
     local len = math.sqrt(dx * dx + dy * dy)
     local ux, uy = dx / len, dy / len
     local nx, ny = -uy, ux
-    local mx, my = a[1] + dx * spec.at, a[2] + dy * spec.at
-    for k = spec.count - 1, 0, -1 do
-      local along = (k - (spec.count - 1) / 2) * spec.spacing
-      local side = (k % 2 == 0) and spec.spread or -spec.spread
-      table.insert(corners, spec.from + 1,
-        { mx + ux * along + nx * side, my + uy * along + ny * side, bumper = true })
+    local at, count = spec.at or 0.5, math.max(3, spec.count or 5)
+    local spacing, spread = spec.spacing or 700, spec.spread or 400
+    local mx, my = a[1] + dx * at, a[2] + dy * at
+    local list = {}
+    for k = 0, count - 1 do
+      local along = (k - (count - 1) / 2) * spacing
+      local side = (k == 0 or k == count - 1) and 0 or ((k % 2 == 1) and spread or -spread)
+      list[#list + 1] = { mx + ux * along + nx * side, my + uy * along + ny * side, bumper = true }
     end
+    return list
+  end
+
+  local corners = {}
+  for i = 1, N do
+    local pocket = nodes[i].spec.pocket
+    if pocket then
+      for _, c in ipairs(pocketCorners(prevOf(i), nodes[i], pocket)) do corners[#corners + 1] = c end
+    end
+    corners[#corners + 1] = cornerOf(i)
   end
 
   local expressway = Cannon.newTrack(corners)
   state.expressway = expressway
   state.cannons = { expressway }
 
-  -- The entries: each a planet inside the ring, ENTRY_PLANET_INSET in
-  -- from the middle of one of its straights (corner `a` to corner `b`)
-  -- — and its cannon, firing out at that straight and merging onto it
-  -- there. `mountAngle`: where on the planet the cannon sits (radians
-  -- from its centre); none, facing straight out at the straight.
+  -- The entries: each a planet inside the ring, `inset` in toward the
+  -- sun from a point `at` of the way along one of its straights (node
+  -- `a` to node `b`) — and its cannon, firing out at that straight and
+  -- merging onto it there. `mountAngle`: where on the planet the cannon
+  -- sits (radians from its centre); none, facing straight out at the
+  -- straight.
   local entryPlanets = {} -- { [planet] = true }, for every entry
-  local function makeEntry(a, b, mountAngle)
-    local midX, midY = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
+  local function makeEntry(a, b, at, inset, mountAngle)
+    local midX, midY = a[1] + (b[1] - a[1]) * at, a[2] + (b[2] - a[2]) * at
     local inX, inY = sunX - midX, sunY - midY
     local inLen = math.sqrt(inX * inX + inY * inY)
     inX, inY = inX / inLen, inY / inLen
-    local planet = Planetoid.new(midX + inX * ENTRY_PLANET_INSET, midY + inY * ENTRY_PLANET_INSET,
+    local planet = Planetoid.new(midX + inX * inset, midY + inY * inset,
       ENTRY_PLANET_RADIUS, { 0.5, 0.56, 0.68, 1 })
     planet.isImmovable = true
     planet.isPermanent = true
@@ -141,14 +147,24 @@ function Expressway.build()
     table.insert(state.cannons, cannon)
     return planet, cannon
   end
-  -- The first, north of the sun: below the middle of the top straight
-  -- (corner 1 to 2), its cannon on top. He starts here (see below).
-  local entryPlanet, entryCannon = makeEntry(corners[1], corners[2], -math.pi / 2)
-  state.expresswayEntryPlanet = entryPlanet
-  -- The second, south of the sun: above the middle of the long bottom
-  -- straight (corner 10 to 11), its cannon underneath, facing down at it.
-  local southPlanet = makeEntry(southLegA, southLegB)
-  state.expresswaySouthEntryPlanet = southPlanet
+  -- (The first one's the main entry: he starts there with START_AT =
+  -- "expressway".)
+  local entryPlanet, entryCannon
+  local entryCount = 0
+  for i = 1, N do
+    local e = nodes[i].spec.entry
+    if e then
+      entryCount = entryCount + 1
+      local planet, cannon = makeEntry(prevOf(i), nodes[i], e.at or 0.5, e.inset or ENTRY_PLANET_INSET,
+        e.mount and math.rad(e.mount) or nil)
+      if entryCount == 1 then
+        entryPlanet, entryCannon = planet, cannon
+        state.expresswayEntryPlanet = planet
+      elseif entryCount == 2 then
+        state.expresswaySouthEntryPlanet = planet
+      end
+    end
+  end
 
   -- The exits (see Cannon.newExit): one to each of these landmarks,
   -- each with a flipper across the expressway — hold jump as he
@@ -174,11 +190,16 @@ function Expressway.build()
   local EXIT_LANDMARK_CLEARANCE = 500 -- from any other landmark's outline
   local EXIT_MAX_TURN = math.rad(110) -- the sharpest it can curve off the straight
   local EXIT_SAMPLE_STEP = 600 -- how finely each straight's tried for a place to leave from
-  local EXIT_TARGETS = {
-    { planet = state.beltLandingPlanet },
-    { planet = state.roundedRectPlanet, along = -0.3 },
-    { planet = state.pinballPlanet, along = 0.3 },
-  }
+  -- (Which landmarks: MapLayout.lua's expressway.exits.)
+  local EXIT_TARGETS = {}
+  for _, e in ipairs(layout.exits or {}) do
+    local planet = Layout.planet(e.target)
+    if planet then
+      EXIT_TARGETS[#EXIT_TARGETS + 1] = { planet = planet, along = e.along }
+    else
+      print(string.format("Expressway: no landmark '%s' for an exit to — skipped.", tostring(e.target)))
+    end
+  end
   local _, beltOuterR = worldGen.beltRadii()
   local function pointSegDist(x, y, ax, ay, bx, by)
     local dx, dy = bx - ax, by - ay
@@ -237,7 +258,8 @@ function Expressway.build()
       for _, p in ipairs(state.planetoids) do
         -- (Its own landmark only counts on the last leg — the one
         -- that's meant to hit it.)
-        if (p ~= target or k < #points - 1) and not entryPlanets[p] and p.pos
+        -- (Nor the spaceship: it's only parked there for now.)
+        if (p ~= target or k < #points - 1) and not entryPlanets[p] and p.pos and not p.isSpaceship
             and segClearance(p, a, b) < EXIT_LANDMARK_CLEARANCE then
           return false, string.format("a landmark at (%.0f, %.0f)", p.pos.x, p.pos.y)
         end
@@ -252,7 +274,10 @@ function Expressway.build()
       -- Where the route's aimed: straight at a round planet's middle;
       -- for a rounded rectangle, a point above its top, then down onto it.
       local tail
-      if target.isRoundedRect then
+      -- (Cracked planets count as rounded rectangles to the collision
+      -- code, but they're round — no halfWidth.)
+      local flatTop = target.isRoundedRect and target.halfWidth
+      if flatTop then
         local landX = target.pos.x + (spec.along or 0) * target.halfWidth
         local landY = target.pos.y - target.halfHeight
         tail = { { landX, landY - EXIT_APPROACH, radius = EXIT_CURVE_RADIUS }, { landX, landY } }
@@ -276,7 +301,7 @@ function Expressway.build()
             -- onto a rectangle's top, not up from below it, which would
             -- need a hairpin back down at the point above.)
             local tooSharp = math.acos(math.max(-1, math.min(1, ox * dx + oy * dy))) > EXIT_MAX_TURN
-            local fromBelow = target.isRoundedRect and oy < -0.3
+            local fromBelow = flatTop and oy < -0.3
             if not tooSharp and not fromBelow and (not best or length < best.length) then
               local clear, blocker = exitIsClear(points, i, target)
               if clear then
@@ -303,7 +328,8 @@ function Expressway.build()
   -- and, round the expressway, from its last corner back to its first),
   -- and round every rail and bumper (a loop's whole ring reaches well
   -- past its straight).
-  state.clearLanes = {}
+  -- (Added to what's there: the missile outposts' — see World.lua.)
+  state.clearLanes = state.clearLanes or {}
   local isOurs = {}
   for p in pairs(entryPlanets) do isOurs[p] = true end
   local function segmentsOf(cannon)
@@ -361,7 +387,7 @@ function Expressway.build()
     end
   end end
 
-  return { planet = entryPlanet, cannon = entryCannon }
+  return entryPlanet and { planet = entryPlanet, cannon = entryCannon } or nil
 end
 
 return Expressway

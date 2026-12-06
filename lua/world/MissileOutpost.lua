@@ -90,14 +90,23 @@ local AIM_RATE = 0.08 -- how fast the barrel swings round to follow him (fractio
 -- state.planetoids and its Ooomba into state.ooombas (so it's landed
 -- on, drawn and fought exactly like any other). Any that would sit too
 -- near a landmark (any permanent planetoid) is skipped, with a warning.
-function MissileOutpost.createAll(sunX, sunY, beltInner, beltOuter)
+-- positions (optional): { {x, y}, ... } in world coordinates — where to
+-- put them (lua/levels/MapLayout.lua's outposts); none, round the belt
+-- at OUTPOST_ANGLES.
+function MissileOutpost.createAll(sunX, sunY, beltInner, beltOuter, positions)
   local outposts = {}
   state.ooombas = state.ooombas or {}
   state.missiles = {}
-  local orbit = beltOuter + OUTPOST_GAP + PLANET_RADIUS
-  for _, deg in ipairs(OUTPOST_ANGLES) do
-    local a = math.rad(deg)
-    local x, y = sunX + math.cos(a) * orbit, sunY + math.sin(a) * orbit
+  if not positions then
+    positions = {}
+    local orbit = beltOuter + OUTPOST_GAP + PLANET_RADIUS
+    for _, deg in ipairs(OUTPOST_ANGLES) do
+      local a = math.rad(deg)
+      positions[#positions + 1] = { sunX + math.cos(a) * orbit, sunY + math.sin(a) * orbit }
+    end
+  end
+  for _, pos in ipairs(positions) do
+    local x, y = pos[1], pos[2]
     local clear = true
     for _, p in ipairs(state.planetoids or {}) do
       if p.isPermanent and p.pos then
@@ -117,7 +126,7 @@ function MissileOutpost.createAll(sunX, sunY, beltInner, beltOuter)
     if clear then
       outposts[#outposts + 1] = MissileOutpost.new(x, y, sunX, sunY)
     else
-      print(string.format("MissileOutpost.lua: no room for the outpost at %d degrees round the belt — skipped.", deg))
+      print(string.format("MissileOutpost.lua: no room for the outpost at (%.0f, %.0f) — too near a landmark, skipped.", x - sunX, y - sunY))
     end
   end
   return outposts

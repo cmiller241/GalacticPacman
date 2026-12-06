@@ -5,16 +5,16 @@
 -- teleporter), plus the sign on that landing planet.
 --
 -- homeBeam sits just left of the shelter, on the dome's own deck.
--- beltBeam sits on TOP of a small landing planet placed along the SAME
--- radial line from the sun the dome sits on, pulled in to just past the
--- belt's outer radius, then nudged further down the screen
--- (BELT_PLANET_EXTRA_DOWN) so it reads as its own separate landmark.
+-- beltBeam sits on TOP of a small landing planet just past the belt's
+-- outer edge, where lua/levels/MapLayout.lua says (keep a short gap —
+-- about 260 — between its surface and the belt: a gap he's clearly
+-- meant to jump).
 -- Both beams point straight up, away from the surface they stand on.
 
 local state = require("lua.state")
 local constants = require("lua.constants")
 local Vector2 = require("lua.vector2")
-local worldGen = require("lua.setup.WorldGen")
+local Layout = require("lua.levels.Layout")
 local Sphere = require("lua.world.Sphere")
 local Beam = require("lua.world.Beam")
 local Sign = require("lua.world.Sign")
@@ -24,40 +24,21 @@ local BeltLanding = {}
 -- Creates state.beams as { homeBeam, beltBeam } — RobotButler reads
 -- state.beams[1] as the home beam, so keep that one first.
 function BeltLanding.build(dome)
-  local domeX, domeY = dome.pos.x, dome.pos.y
   local BEAM_GAP_FROM_SHELTER = 150
   local homeBeam = Beam.new(
     state.spaceShelter.pos.x - state.spaceShelter.drawWidth / 2 - BEAM_GAP_FROM_SHELTER,
     dome:trueSurfaceY(), -math.pi / 2)
 
-  local sunX, sunY = worldGen.sunPos()
-  local _, beltOuterRadius = worldGen.beltRadii()
-  local dirX, dirY = domeX - sunX, domeY - sunY
-  local dirLen = math.sqrt(dirX * dirX + dirY * dirY)
-  dirX, dirY = dirX / dirLen, dirY / dirLen
-
   local BELT_PLANET_RADIUS = 120
-  -- Clear space between the landing planet's own surface and the
-  -- belt's outer edge — real but short, same spirit as Fish.lua's own
-  -- cross-pool jump margins (a gap the player is clearly MEANT to
-  -- clear, not one that's borderline).
-  local BELT_PLANET_GAP = 260
-  local beltPlanetDist = beltOuterRadius + BELT_PLANET_RADIUS + BELT_PLANET_GAP
-  local beltPlanetX = sunX + dirX * beltPlanetDist
-  -- A plain screen-space downward nudge from there (NOT further along
-  -- dirX/dirY — the dome sits slightly ABOVE the sun, so dirY itself
-  -- is negative, and pushing further along it would actually move the
-  -- planet UP, the opposite of what's wanted here).
-  local BELT_PLANET_EXTRA_DOWN = 500
-  local beltPlanetY = sunY + dirY * beltPlanetDist + BELT_PLANET_EXTRA_DOWN
+  local beltPlanetX, beltPlanetY = Layout.pos("beltLanding")
 
   local beltLandingPlanet = Sphere.new(beltPlanetX, beltPlanetY, BELT_PLANET_RADIUS)
   -- A Sphere's own default gravity reach is a quarter of an ordinary
   -- planetoid's (see Sphere.new) — at this size that's SMALLER than the
   -- ball itself, so a jump off it left its pull straight away. Given an
   -- ordinary planetoid's reach instead (radius + INFLUENCE_PADDING, same
-  -- as Planetoid.new): he can jump around on it, and its edge still
-  -- stops short of the belt (BELT_PLANET_GAP beyond its surface).
+  -- as Planetoid.new): he can jump around on it, and (as laid out) its
+  -- edge still stops short of the belt.
   beltLandingPlanet.influenceRadius = BELT_PLANET_RADIUS + constants.INFLUENCE_PADDING
   table.insert(state.planetoids, beltLandingPlanet)
   state.beltLandingPlanet = beltLandingPlanet -- its own sign is planted further down, once state.signs exists

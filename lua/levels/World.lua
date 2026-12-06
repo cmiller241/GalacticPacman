@@ -5,11 +5,15 @@
 -- every EXIT TO TITLE). The random asteroid-belt field around them is
 -- lua/setup/WorldGen.lua's job, streamed in afterwards.
 --
+-- Where each one goes is lua/levels/MapLayout.lua's say (edited with
+-- tools/map-editor.html; read through lua/levels/Layout.lua) — re-read
+-- at the start of every build, so a saved layout shows up on EXIT TO
+-- TITLE.
+--
 -- Each landmark lives in its own module next to this one. They're built
 -- in a fixed order, and the order matters:
---   * later landmarks are placed relative to earlier ones (the
---     fisherman's planet sits above the second water planet, the mining
---     planet below the belt landing planet, ...);
+--   * the expressway comes last, so its exits can go to any landmark
+--     and its route is checked against all of them;
 --   * state.planetoids' order is the order planets are drawn and
 --     collided in;
 --   * RobotButler reads state.beams[1] as the home beam;
@@ -22,6 +26,7 @@ local constants = require("lua.constants")
 local worldGen = require("lua.setup.WorldGen")
 local Player = require("lua.entities.Player")
 local MissileOutpost = require("lua.world.MissileOutpost")
+local Layout = require("lua.levels.Layout")
 
 local SkyDome = require("lua.levels.SkyDome")
 local PinballPlanet = require("lua.levels.PinballPlanet")
@@ -36,6 +41,8 @@ local MazePlanet = require("lua.levels.MazePlanet")
 local Spaceship = require("lua.levels.Spaceship")
 local TetrisPlanet = require("lua.levels.TetrisPlanet")
 local ZumaPlanet = require("lua.levels.ZumaPlanet")
+local RpgPlanet = require("lua.levels.RpgPlanet")
+local TransWarp = require("lua.world.TransWarp")
 
 local World = {}
 
@@ -50,10 +57,12 @@ World.SHOW = {
   spaceship = true,       -- Bob's spaceship and its two beams
   tetrisPlanet = true,    -- the Tetris planet and its two beams
   zumaPlanet = true,      -- the Zuma planet and its two beams
+  rpgPlanet = true,       -- the RPG planet (a cube world) and its entry beam
+  transwarp = true,       -- the transwarp highways (seen from Bob's spaceship)
 }
 
-World.HOME_CELL_COL = SkyDome.HOME_CELL_COL
-World.HOME_CELL_ROW = SkyDome.HOME_CELL_ROW
+-- The home cell (see SkyDome.homeCell) — set by World.build.
+World.HOME_CELL_COL, World.HOME_CELL_ROW = nil, nil
 
 -- The player starts behind the shelter's closed door: the opening beat
 -- (see SpaceShelter.lua's intro state machine) slides it open around
@@ -80,7 +89,12 @@ end
 local function buildMissileOutposts()
   local sunX, sunY = worldGen.sunPos()
   local beltInner, beltOuter = worldGen.beltRadii()
-  state.outposts = MissileOutpost.createAll(sunX, sunY, beltInner, beltOuter)
+  -- (Where lua/levels/MapLayout.lua puts them.)
+  local positions = {}
+  for _, p in ipairs(Layout.data().outposts or {}) do
+    positions[#positions + 1] = { Layout.toWorld(p) }
+  end
+  state.outposts = MissileOutpost.createAll(sunX, sunY, beltInner, beltOuter, positions)
   state.clearLanes = state.clearLanes or {}
   for _, o in ipairs(state.outposts) do
     local p = o.planet
@@ -88,12 +102,26 @@ local function buildMissileOutposts()
   end
 end
 
+-- The transwarp highways (see lua/world/TransWarp.lua), from the layout.
+local function buildTransWarps()
+  local specs = {}
+  for _, t in ipairs(Layout.data().transwarp or {}) do
+    local pts = {}
+    for _, p in ipairs(t.points or {}) do pts[#pts + 1] = { Layout.toWorld(p) } end
+    specs[#specs + 1] = { points = pts, closed = t.closed, lanes = t.lanes,
+      waveAmplitude = t.waveAmplitude, waveLength = t.waveLength }
+  end
+  TransWarp.buildAll(specs)
+end
+
 -- Returns { dome = <the sky dome>, expresswayEntry = { planet, cannon }
 -- or nil }.
 function World.build()
   local SHOW = World.SHOW
+  Layout.reload()
 
   local dome = SkyDome.build()
+  World.HOME_CELL_COL, World.HOME_CELL_ROW = SkyDome.homeCell(dome)
   if SHOW.pinballPlanet then PinballPlanet.build(dome) end
   WaterPlanets.build()
   FishermanPlanet.build()
@@ -109,12 +137,14 @@ function World.build()
   CrackedPlanets.addTiledPlanetOoombas()
   spawnPlayer(dome)
 
-  local expresswayEntry = SHOW.expressway and Expressway.build() or nil
   if SHOW.missileOutposts then buildMissileOutposts() end
   if SHOW.mazePlanet then MazePlanet.addEntryBeam(MazePlanet.build()) end
   if SHOW.spaceship then Spaceship.addBeams(Spaceship.build()) end
   if SHOW.tetrisPlanet then TetrisPlanet.addBeams(TetrisPlanet.build()) end
   if SHOW.zumaPlanet then ZumaPlanet.addBeams(ZumaPlanet.build()) end
+  if SHOW.rpgPlanet then RpgPlanet.addEntryBeam(RpgPlanet.build()) end
+  local expresswayEntry = SHOW.expressway and Expressway.build() or nil
+  if SHOW.transwarp then buildTransWarps() end
 
   return { dome = dome, expresswayEntry = expresswayEntry }
 end
